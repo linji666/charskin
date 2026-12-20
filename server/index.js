@@ -5,7 +5,7 @@ import { z } from 'zod';
 
 const TOKEN = process.env.TOKEN || 'change-me';
 const PORT = process.env.PORT || 3000;
-const SKINS = ['imessage', 'douyin', 'wechat', 'whatsapp', 'telegram'];
+const SKINS = ['imessage', 'douyin', 'wechat', 'whatsapp', 'telegram', 'instagram'];
 const MAX_MESSAGES = 500;
 
 // ---------- 聊天状态（存在内存里，服务器重启会清空） ----------
@@ -13,7 +13,8 @@ const state = {
   messages: [],
   nextId: 1,
   lastReadId: 0, // 「我」发的消息，AI 已读到哪一条
-  contact: { name: '宝宝', status: '在线', avatar: '🐱' },
+  // 留空表示用 APP 里各皮肤的默认值（iMessage 默认显示号码）
+  contact: { name: '', status: '', avatar: '' },
   skin: 'imessage',
   dark: false,
   typing: false,
@@ -37,7 +38,7 @@ const ok = (text) => ({ content: [{ type: 'text', text }] });
 
 // ---------- MCP 工具（每次请求新建一个 server，无状态） ----------
 function buildServer() {
-  const s = new McpServer({ name: 'chatskin', version: '1.0.0' });
+  const s = new McpServer({ name: 'chatskin', version: '1.1.0' });
 
   s.tool(
     'send_message',
@@ -72,13 +73,14 @@ function buildServer() {
     async ({ limit }) => {
       const list = state.messages.slice(-(limit ?? 20));
       if (!list.length) return ok('聊天记录是空的');
-      return ok(list.map((m) => `[${m.time}] ${m.from === 'me' ? '我' : state.contact.name}: ${m.text}`).join('\n'));
+      const who = state.contact.name || '对方';
+      return ok(list.map((m) => `[${m.time}] ${m.from === 'me' ? '我' : who}: ${m.text}`).join('\n'));
     }
   );
 
   s.tool(
     'set_contact',
-    '设置聊天界面顶部显示的对方信息：名字、状态（如「在线」「对方正在输入…」）、头像（一个 emoji 或一个字）。',
+    '设置聊天界面顶部显示的对方信息：名字、状态（如「在线」「活跃中」）、头像（一个 emoji 或一个字）。不设置时 APP 用各皮肤默认值；手机上本地改过的名称和头像优先。',
     {
       name: z.string().optional(),
       status: z.string().optional(),
@@ -94,9 +96,9 @@ function buildServer() {
 
   s.tool(
     'set_skin',
-    `切换聊天软件皮肤：${SKINS.join(' / ')}。dark=true 为深色，false 为浅色（iMessage 黑白两版就靠这个）。`,
+    `切换聊天软件皮肤：${SKINS.join(' / ')}。dark=true 为深色，false 为浅色（iMessage 黑白两版就靠这个）。注意：手机上手动选过皮肤的话，需要在 APP 设置里改回「跟随 AI」才会生效。`,
     {
-      skin: z.enum(['imessage', 'douyin', 'wechat', 'whatsapp', 'telegram']),
+      skin: z.enum(['imessage', 'douyin', 'wechat', 'whatsapp', 'telegram', 'instagram']),
       dark: z.boolean().optional(),
     },
     async ({ skin, dark }) => {
