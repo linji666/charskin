@@ -1,6 +1,7 @@
 package com.chatskin.app
 
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -22,7 +23,11 @@ object Api {
         conn.connectTimeout = 5000
         conn.readTimeout = 5000
         try {
-            val body = conn.inputStream.bufferedReader().readText()
+            val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (conn.responseCode !in 200..299) {
+                throw IOException("服务器读取失败（HTTP ${conn.responseCode}）：${body.ifBlank { "无错误详情" }}")
+            }
             return parse(body)
         } finally {
             conn.disconnect()
@@ -40,7 +45,16 @@ object Api {
             conn.outputStream.use {
                 it.write(JSONObject().put("text", text).toString().toByteArray(Charsets.UTF_8))
             }
-            conn.inputStream.close()
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                throw IOException("消息发送失败（HTTP $code）：${body.ifBlank { "服务器未返回原因" }}")
+            }
+            val result = body.takeIf { it.isNotBlank() }?.let { JSONObject(it) }
+            if (result != null && result.has("ok") && !result.optBoolean("ok")) {
+                throw IOException("服务器没有接收这条消息")
+            }
         } finally {
             conn.disconnect()
         }
