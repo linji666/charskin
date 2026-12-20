@@ -655,8 +655,17 @@ fun SkinBar(
     val fg = if (dark) Color.White else Color.Black
     val tabShape = RoundedCornerShape(9.dp)
 
-    Column(Modifier.fillMaxWidth().background(bg)) {
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(bg)
+            .border(
+                1.dp,
+                if (dark) Color(0xFF3A3A3C) else Color(0xFFE2DDE5),
+                RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+            )
+    ) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
             TABS.forEach { t ->
                 val sel = t.id == skinId
                 Column(
