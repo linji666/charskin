@@ -14,6 +14,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install approved ChatSkin launcher icon
+        run: |
+          base64 --decode assets/chatskin_icon.png.b64 > android/app/src/main/res/drawable-nodpi/ic_chatskin.png
+          file android/app/src/main/res/drawable-nodpi/ic_chatskin.png
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
