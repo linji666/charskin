@@ -5,6 +5,8 @@
 
     <application
         android:allowBackup="true"
+        android:icon="@drawable/ic_chatskin"
+        android:roundIcon="@drawable/ic_chatskin"
         android:label="ChatSkin"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
