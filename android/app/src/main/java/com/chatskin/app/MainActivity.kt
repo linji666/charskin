@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
 data class Persona(
     val name: String,
     val status: String,
+    val douyinId: String,
     val text: String,
     val img: ImageBitmap?,
     val silhouette: Boolean,
@@ -113,6 +114,7 @@ fun App(prefs: SharedPreferences, files: File) {
     var showSettings by remember { mutableStateOf(base.isBlank()) }
     var showProfile by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
     var profileVer by remember { mutableStateOf(0) }
     var pickSlot by remember { mutableStateOf("") }
     var chatRect by remember { mutableStateOf<Rect?>(null) }
@@ -156,10 +158,12 @@ fun App(prefs: SharedPreferences, files: File) {
             .ifBlank { st?.avatar.orEmpty() }
         val img = Avatars.load(files, "c_$skinName")
         val status = if (st?.typing == true) "正在输入…"
-        else st?.contactStatus.orEmpty().ifBlank { defaultStatus(skinName) }
+        else prefs.getString("status_$skinName", "").orEmpty()
+            .ifBlank { st?.contactStatus.orEmpty().ifBlank { defaultStatus(skinName) } }
         Persona(
             name = name,
             status = status,
+            douyinId = prefs.getString("douyin_id_$skinName", "").orEmpty(),
             text = text,
             img = img,
             silhouette = skinName == "imessage" && img == null && text.isBlank(),
@@ -195,6 +199,10 @@ fun App(prefs: SharedPreferences, files: File) {
                         )
                     },
                 )
+
+                if (skinName == "douyin") {
+                    DouyinProfileCard(persona)
+                }
 
                 val msgs = st?.messages ?: emptyList()
                 val typing = st?.typing == true
@@ -252,16 +260,26 @@ fun App(prefs: SharedPreferences, files: File) {
                 }
             }
 
-            InputBar(skin, dark, input, { input = it }) {
+            InputBar(skin, dark, input, { input = it }, sending) {
                 val text = input.trim()
-                if (text.isNotEmpty() && base.isNotBlank()) {
-                    input = ""
-                    scope.launch(Dispatchers.IO) {
+                if (text.isNotEmpty() && base.isNotBlank() && !sending) {
+                    sending = true
+                    scope.launch {
                         try {
-                            Api.send(base, text)
-                        } catch (_: Exception) {
+                            withContext(Dispatchers.IO) { Api.send(base, text) }
+                            input = ""
+                            state = withContext(Dispatchers.IO) { Api.getState(base) }
+                            error = null
+                        } catch (e: Exception) {
+                            error = e.message ?: "发送失败，请检查服务器连接"
+                            Toast.makeText(activity, "发送失败：${error}", Toast.LENGTH_LONG).show()
+                        } finally {
+                            sending = false
                         }
                     }
+                } else if (base.isBlank()) {
+                    Toast.makeText(activity, "请先在设置中填写服务器地址", Toast.LENGTH_SHORT).show()
+                    showSettings = true
                 }
             }
 
@@ -308,8 +326,13 @@ fun App(prefs: SharedPreferences, files: File) {
                     Avatars.clear(files, slot)
                     profileVer += 1
                 },
-                onSave = { n, e ->
-                    prefs.edit().putString("name_$skinName", n.trim()).putString("emoji_$skinName", e.trim()).apply()
+                onSave = { n, e, status, douyinId ->
+                    prefs.edit()
+                        .putString("name_$skinName", n.trim())
+                        .putString("emoji_$skinName", e.trim())
+                        .putString("status_$skinName", status.trim())
+                        .putString("douyin_id_$skinName", douyinId.trim())
+                        .apply()
                     profileVer += 1
                     showProfile = false
                 },
@@ -422,17 +445,15 @@ fun Header(skin: Skin, p: Persona, modifier: Modifier = Modifier) {
         }
 
         "douyin" -> Row(
-            modifier.fillMaxWidth().background(skin.header).padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier.fillMaxWidth().background(skin.header).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("‹", fontSize = 30.sp, color = skin.headerText, modifier = Modifier.width(30.dp))
             AvatarView(36.dp, p.img, letter)
             Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(p.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = skin.headerText)
-                if (p.status.isNotBlank()) Text(p.status, fontSize = 11.sp, color = gray)
-            }
-            Text("⋯", fontSize = 22.sp, color = skin.headerText)
+            Text(p.name, modifier = Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = skin.headerText, maxLines = 1)
+            Text("关注", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFE2C55), modifier = Modifier.padding(horizontal = 10.dp))
+            Text("•••", fontSize = 18.sp, color = skin.headerText)
         }
 
         "instagram" -> Row(
@@ -464,6 +485,28 @@ fun Header(skin: Skin, p: Persona, modifier: Modifier = Modifier) {
             }
             Text("⋮", fontSize = 22.sp, color = skin.headerText)
         }
+    }
+}
+
+@Composable
+fun DouyinProfileCard(p: Persona) {
+    Column(
+        Modifier.fillMaxWidth().background(Color(0xFFF8F8F8)).padding(horizontal = 22.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AvatarView(88.dp, p.img, p.text.ifBlank { p.name.take(1) }, bg = Color(0xFFE6E6E6))
+        Text(p.name, modifier = Modifier.padding(top = 10.dp), fontSize = 20.sp, fontWeight = FontWeight.Medium, color = Color(0xFF161823))
+        Text("抖音号：${p.douyinId.ifBlank { "未设置" }}", modifier = Modifier.padding(top = 4.dp), fontSize = 12.sp, color = Color(0xFF8A8A8A))
+        if (p.status.isNotBlank()) {
+            Text(p.status, modifier = Modifier.padding(top = 12.dp), fontSize = 13.sp, color = Color(0xFF555555), textAlign = TextAlign.Center)
+        }
+        Text(
+            "为保障用户沟通安全，请遵守法律法规和社区规范",
+            modifier = Modifier.padding(top = 18.dp),
+            fontSize = 11.sp,
+            color = Color(0xFF999999),
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -520,9 +563,9 @@ fun MessageRow(skin: Skin, p: Persona, m: Msg) {
 // ---------------- 输入栏 ----------------
 
 @Composable
-fun InputBar(skin: Skin, dark: Boolean, value: String, onChange: (String) -> Unit, onSend: () -> Unit) {
+fun InputBar(skin: Skin, dark: Boolean, value: String, onChange: (String) -> Unit, sending: Boolean = false, onSend: () -> Unit) {
     val gray = Color(0xFF8E8E93)
-    val bordered = skin.id == "imessage" || skin.id == "instagram"
+    val bordered = skin.id == "imessage" || skin.id == "instagram" || skin.id == "douyin"
     val borderColor = if (dark) Color(0xFF3A3A3C) else Color(0xFFD1D1D6)
     val pill = RoundedCornerShape(if (skin.id == "wechat") 6.dp else 20.dp)
 
@@ -575,11 +618,11 @@ fun InputBar(skin: Skin, dark: Boolean, value: String, onChange: (String) -> Uni
                 Text(right, fontSize = 17.sp, color = gray)
             } else {
                 Text(
-                    "发送",
+                    if (sending) "发送中…" else "发送",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    color = sendColor(skin.id),
-                    modifier = Modifier.clickable(onClick = onSend).padding(start = 8.dp),
+                    color = if (sending) gray else sendColor(skin.id),
+                    modifier = Modifier.clickable(enabled = !sending, onClick = onSend).padding(start = 8.dp),
                 )
             }
         }
@@ -658,18 +701,20 @@ fun ProfileDialog(
     ver: Int,
     onPick: (String) -> Unit,
     onClear: (String) -> Unit,
-    onSave: (String, String) -> Unit,
+    onSave: (String, String, String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var name by remember { mutableStateOf(prefs.getString("name_$skinId", "") ?: "") }
     var emoji by remember { mutableStateOf(prefs.getString("emoji_$skinId", "") ?: "") }
+    var status by remember { mutableStateOf(prefs.getString("status_$skinId", "") ?: "") }
+    var douyinId by remember { mutableStateOf(prefs.getString("douyin_id_$skinId", "") ?: "") }
     val hasC = remember(ver) { Avatars.exists(files, "c_$skinId") }
     val hasM = remember(ver) { Avatars.exists(files, "m_$skinId") }
     val showMine = skinFor(skinId, false).myAvatar
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = { onSave(name, emoji) }) { Text("保存") } },
+        confirmButton = { TextButton(onClick = { onSave(name, emoji, status, douyinId) }) { Text("保存") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
         title = { Text("编辑资料") },
         text = {
@@ -696,6 +741,23 @@ fun ProfileDialog(
                     singleLine = true,
                     modifier = Modifier.padding(top = 8.dp),
                 )
+                if (skinId == "douyin") {
+                    OutlinedTextField(
+                        value = douyinId,
+                        onValueChange = { douyinId = it },
+                        label = { Text("抖音号 / ID") },
+                        placeholder = { Text("例如：Rooy02_") },
+                        singleLine = true,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    OutlinedTextField(
+                        value = status,
+                        onValueChange = { status = it },
+                        label = { Text("个性签名") },
+                        placeholder = { Text("写一句介绍自己…") },
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { onPick("c_$skinId") }) { Text(if (hasC) "换对方头像图片" else "选对方头像图片") }
                     if (hasC) TextButton(onClick = { onClear("c_$skinId") }) { Text("清除") }
